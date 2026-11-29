@@ -1,8 +1,8 @@
-// Builds the plugin into dist/: the page script bundled for the frame (dist/client.js, read when the plugin starts),
-// and, without --client, the server code compiled to JavaScript with its types (the board runs it from node_modules,
+// Builds the plugin into dist/: the page script bundled for the frame (dist/client.js, read when the plugin starts), the
+// site's stylesheet (dist/site.css, likewise), and, without --client, the server code compiled to JavaScript with its types (the board runs it from node_modules,
 // where Node doesn't strip types).
 import { execFileSync } from "node:child_process"
-import { rmSync } from "node:fs"
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { build } from "esbuild"
@@ -31,9 +31,18 @@ await build({
   target: "es2022",
   minify: true,
   legalComments: "none",
-  // The editors' styles (frontend/src/editor.css and design/design.css), which the script adds to its page.
-  loader: { ".css": "text" },
   define: { DESIGN_AGENT: JSON.stringify(agent.outputFiles[0].text) },
   logLevel: "warning",
 })
+// The site's stylesheet (frontend/src/styles.css, with the reader's and the editors'), so the pages look as the site's
+// do. In a layer, so the board's own rules on the frame's :root (its colour scheme) win over the site's.
+const css = await build({
+  entryPoints: [join(root, "../frontend/src/styles.css")],
+  bundle: true,
+  minify: true,
+  write: false,
+  logLevel: "warning",
+})
+mkdirSync(join(root, "dist"), { recursive: true })
+writeFileSync(join(root, "dist/site.css"), `@layer site{${css.outputFiles[0].text}}`)
 if (!clientOnly) execFileSync(join(root, "node_modules/.bin/tsc"), ["-p", join(root, "tsconfig.build.json")], { stdio: "inherit" })

@@ -31,23 +31,20 @@ const require = createRequire(import.meta.url)
 /** The package's version (package.json is beside src/ and dist/ alike). */
 export const VERSION: string = (require("../package.json") as { readonly version: string }).version
 
-/** The reader styles and the page script, read once as the plugin starts. */
+/** The site's styles and the page script, read once as the plugin starts. */
 const loadAssets = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const readerCss = yield* fs.readFileString(require.resolve("@dire-kiwi/docs-render/styles.css"))
   // Next to this module once it's built (dist/), or in dist/ beside src/ when it runs from its sources (tests).
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))
-  const candidates = [path.join(here, "client.js"), path.join(here, "..", "dist", "client.js")]
-  let script: string | null = null
-  for (const c of candidates) {
-    if (yield* fs.exists(c)) {
-      script = yield* fs.readFileString(c)
-      break
-    }
-  }
-  if (script === null) return yield* Effect.die(new Error(`the docs plugin's page script isn't built (looked for ${candidates.join(", ")}): run its build`))
-  const assets: Assets = { readerCss, script }
+  const read = Effect.fnUntraced(function* (name: string) {
+    const candidates = [path.join(here, name), path.join(here, "..", "dist", name)]
+    for (const c of candidates) if (yield* fs.exists(c)) return yield* fs.readFileString(c)
+    return yield* Effect.die(new Error(`the docs plugin's ${name} isn't built (looked for ${candidates.join(", ")}): run its build`))
+  })
+  const script = yield* read("client.js")
+  const css = yield* read("site.css")
+  const assets: Assets = { css, script }
   return assets
 })
 

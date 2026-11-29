@@ -10,12 +10,12 @@ import { fieldValue, linkOther } from "../../frontend/src/answer.ts"
 import { CONTEXT, findQuote, indexText, offsetOf, rangeFor } from "../../frontend/src/quote.ts"
 import { DIAGRAMS_EVENT, initDiagrams } from "../../frontend/src/diagrams.ts"
 import { mountEditor } from "../../frontend/src/editor.ts"
+import { initNav } from "../../frontend/src/nav.ts"
+import { initTimes } from "../../frontend/src/time.ts"
 import type { Draft, EditorData, PreviewResult, SaveResult } from "../../frontend/src/editor.ts"
-import editorCss from "../../frontend/src/editor.css"
 import { mountDesign } from "../../frontend/src/design/design.ts"
 import type { DesignComment, DesignData, DesignDraft, DesignSaved } from "../../frontend/src/design/design.ts"
 import { remoteFrame } from "../../frontend/src/design/frames.ts"
-import designCss from "../../frontend/src/design/design.css"
 
 /** The design editor's script for a mockup's frame (frontend/src/design/agent.ts, bundled: see scripts/build.mjs). */
 declare const DESIGN_AGENT: string
@@ -56,16 +56,11 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 // ---- times, toggles, forms ---------------------------------------------------------------------------------------------
 
-const showTimes = (root: ParentNode) => {
-  for (const t of root.querySelectorAll<HTMLTimeElement>("time[datetime]")) {
-    const d = new Date(t.dateTime)
-    if (!Number.isNaN(d.getTime())) {
-      t.textContent = d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
-      t.title = d.toISOString()
-    }
-  }
-}
+// Times as the site shows them: how long ago, with the local time as a tooltip.
+const showTimes = initTimes
 showTimes(document)
+// The page menu of a document, behind a button on a narrow frame (the site's).
+initNav()
 
 document.addEventListener("click", (e) => {
   const target = e.target instanceof Element ? e.target : null
@@ -588,9 +583,6 @@ function bubble(id: number, createdAt: string, s: { quote: string; prefix: strin
 // ---- the editor ---------------------------------------------------------------------------------------------------------
 
 if (state.page === "edit" && state.editor) {
-  const style = document.createElement("style")
-  style.textContent = editorCss
-  document.head.append(style)
   const root = document.getElementById("editor")
   const slug = state.slug ?? null
   if (root) {
@@ -626,9 +618,6 @@ if (state.page === "edit" && state.editor) {
 // A mockup's page: the hosted site's design editor (frontend/src/design/design.ts), with each mockup in a frame of its
 // own that runs the editor's agent and nothing of the mockup's (frames.ts), saving and commenting through the plugin's calls.
 if (state.page === "design" && state.design) {
-  const style = document.createElement("style")
-  style.textContent = designCss
-  document.head.append(style)
   const root = document.getElementById("design")
   const slug = state.slug ?? null
   const task = state.task ?? null

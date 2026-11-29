@@ -6,6 +6,10 @@
  * The site around the pages: a desk (dotted, a shade darker than the paper) with
  * sheets on it. Whatever you can read or use is a sheet: paper, an ink line and
  * an offset shadow. Comments are sticky notes.
+ *
+ * The Huntaway plugin's pages use this whole stylesheet too, with the site's markup
+ * (huntaway/scripts/build.mjs bundles it; huntaway/src/pages/styles.ts adds what only
+ * the plugin has). Keep class names in step with huntaway/src/pages/.
  */
 
 :root {
@@ -1407,8 +1411,8 @@ form.stack label {
 /* ---------- the editors, in the site's look ---------- */
 
 /*
- * editor.css and design/design.css are shared with the Huntaway plugin, which gives them the
- * board's look. What makes them the site's is here: ink lines, hard shadows and mono labels.
+ * editor.css and design/design.css lay the editors out. What makes them the site's is here:
+ * ink lines, hard shadows and mono labels.
  */
 
 .editor input[type="text"],

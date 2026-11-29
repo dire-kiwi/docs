@@ -3,6 +3,7 @@
 // profile, one project, one task) and shows each page as the board does: in a sandboxed frame with no network under a
 // strict policy, with the board's theme as CSS variables and `window.huntaway` as the bridge (calls go to the plugin
 // here). Messages the plugin sends to the task (comments and answers) are printed. The first run publishes a sample document.
+// `?slot=task` shows the task panel (the documents DOC-1 published), `?slot=settings` the plugin's section of Settings.
 import { mkdirSync } from "node:fs"
 import { createServer } from "node:http"
 import { NodeFileSystem, NodePath } from "@effect/platform-node"
@@ -134,10 +135,10 @@ const session = { kind: "board" as const, device_id: null, scopes: ["read", "ope
 const THEME =
   "color-scheme:dark;--color-bg:#0b0b0e;--color-fg:#e6e6ec;--color-muted:#9a9aab;--color-line-strong:#33333f;--color-panel-2:#16161d;--color-accent:#7c7cf8;--font-sans:ui-sans-serif,system-ui,sans-serif;--font-mono:ui-monospace,monospace"
 // The board's policy for a plugin's frame (packages/shared/src/frameCsp.ts's FRAME_CSP, with jsDelivr alone of its CDNs:
-// a page with a Mermaid diagram loads Mermaid from there, frontend/src/diagrams.ts), and
+// a page with a Mermaid diagram loads Mermaid from there, frontend/src/diagrams.ts, and the site's fonts, src/pages/fonts.ts), and
 // the Trusted Types default policy it makes before the page's scripts: the design editor's frames depend on both.
 const FRAME_CSP =
-  "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob: https://cdn.jsdelivr.net; style-src 'unsafe-inline' data:; font-src data:; img-src data: blob:; " +
+  "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob: https://cdn.jsdelivr.net; style-src 'unsafe-inline' data:; font-src data: https://cdn.jsdelivr.net; img-src data: blob:; " +
   "media-src data: blob:; connect-src data: blob:; worker-src data: blob:; frame-src 'none'; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'"
 const TRUSTED = `<script>window.trustedTypes?.createPolicy("default", { createHTML: (s) => s, createScript: (s) => s, createScriptURL: (s) => s })</script>`
 
@@ -188,9 +189,13 @@ createServer(async (req, res) => {
     }
     if (!url.pathname.startsWith("/docs")) return res.writeHead(302, { location: "/docs/" }).end()
     const path = url.pathname.replace(/^\/docs\/?/, "")
-    const page = await runtime.runPromise(parts.pages!.render({ slot: "page", path, query: Object.fromEntries(url.searchParams), task_id: null, session }))
+    // ?slot=task is the task's panel (on its page on the board), ?slot=settings the plugin's section of Settings.
+    const asked = url.searchParams.get("slot")
+    const slot = asked === "task" || asked === "settings" ? asked : "page"
+    url.searchParams.delete("slot")
+    const page = await runtime.runPromise(parts.pages!.render({ slot, path, query: Object.fromEntries(url.searchParams), task_id: slot === "task" ? task.id : null, session }))
     if (page._tag === "Redirect") return res.writeHead(302, { location: `/docs/${page.path}` }).end()
-    const frame = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}">${TRUSTED}<style>:root{${THEME}}html,body{margin:0}</style>${bridge({ host: "preview", plugin: "docs", slot: "page", path, task_id: null })}${page.html}`
+    const frame = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}">${TRUSTED}<style>:root{${THEME}}html,body{margin:0}</style>${bridge({ host: "preview", plugin: "docs", slot, path, task_id: slot === "task" ? task.id : null })}${page.html}`
     res.setHeader("content-type", "text/html; charset=utf-8")
     res.end(shell(page.title ?? "Docs", frame))
   } catch (e) {

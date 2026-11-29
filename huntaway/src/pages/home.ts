@@ -22,11 +22,16 @@ export interface HomeData {
   readonly site: SiteStatus
 }
 
-const docRow = (profile: string, d: HomeData["docs"][number]) => html`<li class="doc-row">
-  <a class="title" href="${at(docPath(profile, d.slug, null))}">${d.title}</a>
-  <span class="muted small">v${d.latest_version} · ${d.page_count === 1 ? "1 page" : `${d.page_count} pages`} · ${time(d.updated_at)}</span>
-  ${d.task === null ? "" : html`<a class="small" href="/t/${encodeURIComponent(d.task.id)}">${d.task.key}</a>`}
-  ${d.labels.map((l) => html`<a class="chip" href="${at(`${encodeURIComponent(profile)}/labels/${l.split("/").map(encodeURIComponent).join("/")}`)}">${l}</a>`)}
+const labelHref = (profile: string, label: string) => at(`${encodeURIComponent(profile)}/labels/${label.split("/").map(encodeURIComponent).join("/")}`)
+
+/** A document in a tree: a row of the site's ledger (title, pages, version, updated). */
+const docRow = (profile: string, d: HomeData["docs"][number], depth: number) => html`<li class="tree-doc">
+  <span class="tree-title" style="--depth: ${depth}"><a href="${at(docPath(profile, d.slug, null))}">${d.title}</a>
+    ${d.task === null ? "" : html`<a class="task" href="/t/${encodeURIComponent(d.task.id)}" title="${d.task.title}">${d.task.key}</a>`}
+    ${d.labels.length === 0 ? "" : html`<span class="labels">${d.labels.map((l) => html`<a class="label-chip" href="${labelHref(profile, l)}">${l}</a>`)}</span>`}</span>
+  <span class="tree-pages">${d.page_count === 1 ? "1 page" : `${d.page_count} pages`}</span>
+  <span class="tree-version">v${d.latest_version}</span>
+  <span class="tree-updated">${time(d.updated_at)}</span>
 </li>`
 
 interface Folder {
@@ -56,28 +61,35 @@ const folderTree = (docs: HomeData["docs"]): Folder => {
 const byName = (a: Folder, b: Folder) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true })
 const count = (f: Folder): number => f.docs.length + [...f.folders.values()].reduce((n, c) => n + count(c), 0)
 
-const folderList = (profile: string, f: Folder, top: boolean): Raw => html`<ul class="tree${top ? " top" : ""}">
+/** Folders first, then documents, as the site's home page has them; a folder can be renamed (or moved). */
+const folderList = (profile: string, f: Folder, depth: number): Raw => html`<ul class="tree">
   ${[...f.folders.values()].toSorted(byName).map(
-    (c) => html`<li><details open><summary><span class="folder-name">${c.name}</span> <span class="muted small">${count(c)}</span>
-      <button type="button" class="link small" data-toggle="rename-${c.path}">Rename</button></summary>
-      <form class="inline" data-call="folder.rename" data-payload='${raw(attrJson({ profile, from: c.path }))}' id="rename-${c.path}" hidden>
-        <input name="to" value="${c.path}" size="30" aria-label="New folder path"> <button class="primary">Rename</button>
-        <span class="muted small">A path like docs/plans, or nothing for the top level</span><p class="error"></p>
-      </form>
-      ${folderList(profile, c, false)}</details></li>`,
+    (c) => html`<li class="tree-folder">
+      <details class="tree-edit"><summary>Rename</summary>
+        <form data-call="folder.rename" data-payload='${raw(attrJson({ profile, from: c.path }))}'>
+          <label>Rename or move <strong>${c.path}</strong> to</label>
+          <input name="to" value="${c.path}" placeholder="Top level" aria-label="New path for ${c.path}">
+          <p class="muted small">Moves the ${count(c)} ${count(c) === 1 ? "document" : "documents"} in it, and any subfolders. Leave it empty to move them to the top level.</p>
+          <p class="error"></p><button class="primary">Rename</button>
+        </form></details>
+      <details class="folder" open><summary style="--depth: ${depth}"><span class="folder-name">${c.name}</span> <span class="muted small">${count(c)}</span></summary>
+      ${folderList(profile, c, depth + 1)}</details></li>`,
   )}
-  ${f.docs.map((d) => docRow(profile, d))}
+  ${f.docs.toSorted(byTitle).map((d) => docRow(profile, d, depth))}
 </ul>`
+
+const byTitle = (a: { readonly title: string }, b: { readonly title: string }) => a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true })
 
 /** JSON for a single-quoted attribute. */
 export const attrJson = (v: unknown) => JSON.stringify(v).replaceAll("&", "&amp;").replaceAll("'", "&#39;").replaceAll("<", "&lt;")
 
-const labelList = (profile: string, nodes: ReadonlyArray<LabelNode>, docs: HomeData["docs"], top: boolean): Raw => html`<ul class="tree${top ? " top" : ""}">
+const labelList = (profile: string, nodes: ReadonlyArray<LabelNode>, docs: HomeData["docs"], depth: number): Raw => html`<ul class="tree">
   ${nodes.map((n) => {
-    const own = docs.filter((d) => d.labels.some((l) => l.toLowerCase() === n.path.toLowerCase()))
-    return html`<li><details open><summary><a class="folder-name" href="${at(`${encodeURIComponent(profile)}/labels/${n.path.split("/").map(encodeURIComponent).join("/")}`)}">${n.name}</a>
-      <span class="muted small">${n.documents}</span></summary>${labelList(profile, n.children, docs, false)}
-      <ul class="tree">${own.map((d) => docRow(profile, d))}</ul></details></li>`
+    const own = docs.filter((d) => d.labels.some((l) => l.toLowerCase() === n.path.toLowerCase())).toSorted(byTitle)
+    return html`<li class="tree-folder"><details class="folder" open><summary style="--depth: ${depth}"><span class="folder-name">${n.name}</span>
+      <span class="muted small">${n.documents}</span> <a class="label-filter" href="${labelHref(profile, n.path)}" title="Only documents labelled ${n.path}">Filter</a></summary>
+      ${labelList(profile, n.children, docs, depth + 1)}
+      ${own.length === 0 ? "" : html`<ul class="tree">${own.map((d) => docRow(profile, d, depth + 1))}</ul>`}</details></li>`
   })}
 </ul>`
 
@@ -91,12 +103,13 @@ const subtree = (nodes: ReadonlyArray<LabelNode>, path: string): ReadonlyArray<L
   return []
 }
 
+/** The profile's connection to a hosted docs site: signing in (the code to check), or how it's connected, or how to connect. */
 export const sitePanel = (profile: string, s: SiteStatus): Raw => {
   const name = siteName(s.site_url)
   if (s.connected) {
-    return html`<div class="panel row"><span>Publishing to <a href="${s.site_url}">${name}</a>${s.login === null ? "" : html` as <b>${s.login}</b>`}
-      <span class="muted small">(${s.kind === "token" ? "access token" : "signed in"} ${time(s.connected_at)})</span></span><span class="grow"></span>
-      <form class="inline" data-call="site.disconnect" data-payload='${raw(attrJson({ profile }))}'><button>Disconnect</button><p class="error"></p></form></div>`
+    return html`<p class="site-line muted small">Publishing to <a href="${s.site_url}">${name}</a>${s.login === null ? "" : html` as <b>${s.login}</b>`}
+      (${s.kind === "token" ? "access token" : "signed in"} ${time(s.connected_at)})
+      <form class="inline" data-call="site.disconnect" data-payload='${raw(attrJson({ profile }))}'><button class="link">Disconnect</button><span class="error"></span></form></p>`
   }
   const p = s.pending
   if (p !== null) {
@@ -111,39 +124,48 @@ export const sitePanel = (profile: string, s: SiteStatus): Raw => {
       <form class="inline" data-call="site.cancel" data-payload='${raw(attrJson({ profile }))}'><button>${p.error === null ? "Cancel" : "Close"}</button><p class="error"></p></form>
     </div>`
   }
-  return html`<details class="panel"><summary>Connect to hosted docs, to publish documents there to share and collect comments</summary>
-    <form data-call="site.start" data-payload='${raw(attrJson({ profile }))}' style="margin-top:10px">
-      <div class="row"><label>Site <input name="site" value="${s.site_url}" size="34"></label> <button class="primary">Sign in</button></div><p class="error"></p>
+  return html`<details class="connect"><summary>Connect to a hosted docs site</summary>
+    <p class="muted small">To publish documents there, to share them and collect comments.</p>
+    <form data-call="site.start" data-payload='${raw(attrJson({ profile }))}'>
+      <div class="row"><label for="site-url">Site</label><input id="site-url" name="site" value="${s.site_url}"> <button class="primary">Sign in</button></div><p class="error"></p>
     </form>
-    <form data-call="site.token" data-payload='${raw(attrJson({ profile }))}' style="margin-top:8px">
-      <div class="row"><span class="muted small">Or paste a personal access token from the site's <b>Access</b> page:</span>
-      <input name="site" type="hidden" value="${s.site_url}"><input name="token" type="password" size="30" aria-label="Access token" autocomplete="off"> <button>Connect</button></div><p class="error"></p>
+    <form data-call="site.token" data-payload='${raw(attrJson({ profile }))}'>
+      <p class="muted small">Or paste a personal access token from the site's <b>Access</b> page:</p>
+      <div class="row"><input name="site" type="hidden" value="${s.site_url}"><input name="token" type="password" aria-label="Access token" autocomplete="off"> <button>Connect</button></div><p class="error"></p>
     </form></details>`
 }
 
 export const homePage = (d: HomeData): Raw => {
   const p = encodeURIComponent(d.profile.id)
-  const shown = d.label === null ? d.docs : d.docs.filter((x) => x.labels.some((l) => l.toLowerCase() === d.label?.toLowerCase() || l.toLowerCase().startsWith(`${d.label?.toLowerCase()}/`)))
-  const unlabelled = d.docs.filter((x) => x.labels.length === 0)
-  return html`<div class="wrap">
-  <div class="bar"><h1>Docs</h1>
-    ${d.profiles.length > 1 ? html`<span class="tabs">${d.profiles.map((x) => html`<a class="${x.id === d.profile.id ? "on" : ""}" href="${at(encodeURIComponent(x.id))}">${x.name}</a>`)}</span>` : html`<span class="muted">${d.profile.name}</span>`}
-    <span class="grow"></span>
-    <span class="tabs"><a class="${d.view === "folders" ? "on" : ""}" href="${at(p)}">Folders</a><a class="${d.view === "labels" ? "on" : ""}" href="${at(`${p}/labels`)}">Labels</a></span>
-    <a class="new-doc" href="${at(`${p}/new`)}">New document</a>
+  const label = d.label?.toLowerCase() ?? null
+  const shown = label === null ? d.docs : d.docs.filter((x) => x.labels.some((l) => l.toLowerCase() === label || l.toLowerCase().startsWith(`${label}/`)))
+  const unlabelled = d.docs.filter((x) => x.labels.length === 0).toSorted(byTitle)
+  const pending = d.site.pending !== null && !d.site.connected
+  return html`<main class="page">
+  <div class="home-head"><h1>Documents</h1><a class="button primary" href="${at(`${p}/new`)}">New document</a></div>
+  <div class="home-bar">
+    ${d.profiles.length > 1 ? html`<nav class="view-toggle" aria-label="Profile">${d.profiles.map((x) => html`<a href="${at(encodeURIComponent(x.id))}"${x.id === d.profile.id ? raw(' aria-current="true"') : ""}>${x.name}</a>`)}</nav>` : ""}
+    ${d.docs.length === 0 ? "" : html`<nav class="view-toggle" aria-label="Show documents by"><a href="${at(p)}"${d.view === "folders" ? raw(' aria-current="true"') : ""}>Folders</a><a href="${at(`${p}/labels`)}"${d.view === "labels" ? raw(' aria-current="true"') : ""}>Labels</a></nav>`}
   </div>
-  ${sitePanel(d.profile.id, d.site)}
+  ${pending ? sitePanel(d.profile.id, d.site) : ""}
+  ${
+    d.view === "labels" && d.label !== null
+      ? html`<p class="label-filter-bar">Documents labelled <a class="label-chip" href="${labelHref(d.profile.id, d.label)}">${d.label}</a> or a label under it. <a href="${at(`${p}/labels`)}">Show all labels</a></p>`
+      : ""
+  }
   ${
     d.docs.length === 0
-      ? html`<p class="muted">No documents yet. Agents publish them with the <code>docs</code> MCP server's <code>publish_document</code>.</p>`
-      : d.view === "folders"
-        ? folderList(d.profile.id, folderTree(d.docs), true)
-        : d.label !== null
-          ? html`<p class="row"><a href="${at(`${p}/labels`)}">All labels</a> <span class="muted">›</span> <b>${d.label}</b> <span class="muted small">${shown.length}</span></p>
-              ${labelList(d.profile.id, subtree(d.labels.labels, d.label), shown, true)}`
-          : html`${labelList(d.profile.id, d.labels.labels, d.docs, true)}
-              ${unlabelled.length === 0 ? "" : html`<ul class="tree top"><li><details open><summary><span class="folder-name">Unlabelled</span> <span class="muted small">${unlabelled.length}</span></summary>
-                <ul class="tree">${unlabelled.map((x) => docRow(d.profile.id, x))}</ul></details></li></ul>`}`
+      ? html`<div class="card"><p><strong>Nothing here yet.</strong></p><p>Agents publish documents with the <code>docs</code> MCP server's <code>publish_document</code>, or write one with <b>New document</b>.</p></div>`
+      : html`<div class="doc-tree"><div class="tree-head"><span>Title</span><span>Pages</span><span>Version</span><span>Updated</span></div>${
+          d.view === "folders"
+            ? folderList(d.profile.id, folderTree(d.docs), 0)
+            : d.label !== null
+              ? labelList(d.profile.id, subtree(d.labels.labels, d.label), shown, 0)
+              : html`${labelList(d.profile.id, d.labels.labels, d.docs, 0)}
+                ${unlabelled.length === 0 ? "" : html`<ul class="tree"><li class="tree-folder"><details class="folder" open><summary style="--depth: 0"><span class="folder-name muted">Unlabelled</span> <span class="muted small">${unlabelled.length}</span></summary>
+                  <ul class="tree">${unlabelled.map((x) => docRow(d.profile.id, x, 1))}</ul></details></li></ul>`}`
+        }</div>`
   }
-</div>`
+  ${pending ? "" : sitePanel(d.profile.id, d.site)}
+</main>`
 }

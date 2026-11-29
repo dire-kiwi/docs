@@ -17,6 +17,13 @@ It replaces the documents Huntaway had built in. Its id is `docs`, so:
 
 ## What it does
 
+- **The hosted site's look** (DOC-28): the pages use the site's stylesheet (`frontend/src/styles.css`, with the
+  reader's and the editors'), its fonts (Fraunces and Atkinson Hyperlegible, from jsDelivr, which the board's frame
+  policy allows) and its markup: the folders as a ledger on a sheet, and a document's page menu (title, versions,
+  labels to add and remove, its pages with the headings of the one shown, and what can be done with it) beside the
+  page as a sheet on the desk, with comments as notes beside it. They are light or dark as the board is (its colour
+  scheme on the frame wins over the site's, which follows the system). On a narrow frame the menu is behind a
+  **☰ Pages** button.
 - **Documents with versions, folders and labels**, as on the hosted site: every publish is a new version, `mode:
   "merge"` keeps the other pages, a new document goes in a folder named after its task's project, and labels nest with
   `/`. The home page shows a profile's documents by folder (rename a folder there) or by label.
@@ -25,7 +32,7 @@ It replaces the documents Huntaway had built in. Its id is `docs`, so:
   image file needn't go through a tool call as base64: `create_upload_url` gives a URL on the board
   (`/plugins/docs/uploads/<token>`, the plugin's one HTTP route, good for an hour), the agent sends files to it with
   `curl`, and `images` names each by the id its upload answered (`{ name, upload }`), a random UUID kept for a day.
-  Pages show images as `data:` URLs, since the board's frame reaches no network.
+  Pages show images as `data:` URLs, since the board's frame reaches no network but a few CDNs.
 - **Comments** on the text, as the hosted reader has them (DOC-14): select text, write in the popup, and it saves when
   you click away; comments show as bubbles beside their quotes. **Send** puts the unsent ones in one message to the
   task that published the newest version, and agents read them with `get_feedback`.
@@ -86,13 +93,13 @@ pnpm install
 pnpm typecheck
 pnpm test        # the tools, pages and calls over an in-memory database, and a pretend docs site
 pnpm preview     # the pages at http://localhost:4100/docs/, in a sandboxed frame as the board shows them
-pnpm build       # dist/: the server code as JavaScript, and the page script (client/page.ts) bundled
+pnpm build       # dist/: the server code as JavaScript, the page script (client/page.ts) and the site's styles bundled
 ```
 
 `pnpm preview` runs the plugin on `.preview/plugin.db` (or in `PREVIEW_DIR`) with a pretend board (one profile, project
 and task), under the board's policy for a plugin's frame. The first time, it publishes a sample document and a
 document of mockups (`/docs/preview/d/mockups/screens/home` is the design editor). It prints what it would send to the
-task.
+task. `/docs/?slot=task` shows the task's panel, and `/docs/?slot=settings` the Settings section.
 
 Layout:
 
@@ -101,11 +108,12 @@ Layout:
 - `src/tools.ts`: the MCP server; `src/docs.ts`: documents, comments and what the tools answer; `src/publish.ts`:
   `publish_document`; `src/images.ts`: AVIF conversion; `src/uploads.ts`: the route image files are uploaded to
 - `src/hosted.ts`, `src/siteRepo.ts`: connecting to and publishing on a hosted docs site
-- `src/pages/`: the pages (HTML, rendered on the host) and `src/calls.ts`, what they call
+- `src/pages/`: the pages (HTML, rendered on the host, in the site's markup; `styles.ts` has what only they have,
+  `fonts.ts` the site's fonts) and `src/calls.ts`, what they call
 - `client/page.ts`: the pages' script (forms, answers, comments, Mermaid diagrams, the editor, the design editor), sharing
-  `frontend/src/answer.ts`, `quote.ts`, `bubbles.ts`, `diagrams.ts`, `editor.ts` and `design/` (with `editor.css` and `design.css`,
-  bundled as text) with the site; `scripts/build.mjs` bundles `frontend/src/design/agent.ts` into it as source, for
-  the mockups' frames
+  `frontend/src/answer.ts`, `quote.ts`, `bubbles.ts`, `diagrams.ts`, `editor.ts`, `nav.ts`, `time.ts` and `design/` with
+  the site; `scripts/build.mjs` bundles `frontend/src/design/agent.ts` into it as source, for the mockups' frames, and
+  `frontend/src/styles.css` into `dist/site.css`
 - `vendor/huntaway-plugin/`: a copy of Huntaway's plugin API, to type-check and test against until Huntaway publishes it
 
 ## Release

@@ -11,7 +11,8 @@ import { docBase, docPath } from "../rules.ts"
 import { at, html, json, raw } from "./html.ts"
 import type { Raw } from "./html.ts"
 import { settingsPanel, taskPanel } from "./small.ts"
-import { READER_VARS, STYLES } from "./styles.ts"
+import { FONTS } from "./fonts.ts"
+import { STYLES } from "./styles.ts"
 
 // The plugin's pages, at `/docs/<path>` on the board (the paths its built-in documents had):
 //
@@ -39,8 +40,8 @@ interface EditorData {
 }
 
 export interface Assets {
-  /** The renderer's reader styles. */
-  readonly readerCss: string
+  /** The site's styles (frontend/src/styles.css, bundled into dist/site.css). */
+  readonly css: string
   /** The page script (client/page.ts, bundled). */
   readonly script: string
 }
@@ -58,7 +59,7 @@ export const makePages = (deps: { readonly docs: Docs; readonly hosted: Hosted; 
 
   const shell = (body: Raw, state: unknown, title: string | null): PageResult =>
     Page.html(
-      `<style>${assets.readerCss}\n${READER_VARS}\n${STYLES}</style>\n${body.html}\n<script>window.DOCS=${json(state)}</script>\n<script>${assets.script}</script>`,
+      `<style>${FONTS}\n${assets.css}\n${STYLES}</style>\n${body.html}\n<script>window.DOCS=${json(state)}</script>\n<script>${assets.script}</script>`,
       { title: title ?? undefined },
     )
 
@@ -197,7 +198,7 @@ export const makePages = (deps: { readonly docs: Docs; readonly hosted: Hosted; 
     const [profile, kind, ...rest] = parts
     if (profile === undefined || profile === "") {
       const first = (yield* host.profiles)[0]
-      if (first === undefined) return shell(raw(`<div class="wrap"><p class="muted">No profiles.</p></div>`), {}, "Docs")
+      if (first === undefined) return shell(raw(`<main class="page"><p class="muted">No profiles.</p></main>`), {}, "Docs")
       return Page.redirect(encodeURIComponent(first.id))
     }
     if (kind === undefined || kind === "") return yield* home(profile, "folders", null)
