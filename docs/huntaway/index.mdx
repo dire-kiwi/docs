@@ -9,7 +9,7 @@ order: 1
 
 All of it is this repository's Huntaway plugin, [`@dire-kiwi/docs-huntaway`](https://github.com/dire-kiwi/docs/blob/main/huntaway/README.md), which the board runs. There are two parts:
 
-1. **The `docs` MCP server.** Every agent run gets it. Documents are stored on the Huntaway host, in the plugin's own database, under the profile of the run's task, and shown on the board's **Docs** pages.
+1. **The `docs` MCP server.** Every agent run gets it. Documents are stored on the Huntaway host, in the plugin's own database, under the profile of the run's task, and shown on the board's **Docs** pages, which look as the hosted site's do: the same page menu with each page's headings, paper, type and comments as notes.
 2. **Publishing to a hosted site.** From the **Docs** page, a person connects the profile to a docs site and publishes a document's version there.
 
 [Components](components.mdx) shows every MDX component a page can use. [Mockups and the design editor](mockups.md) covers publishing designs as HTML pages, which people look at, adjust and comment on.
@@ -37,7 +37,7 @@ They are the hosted server's tools, with the same schemas, checks, errors and wa
 - **No sharing.** `share_document` isn't there. Each board profile is one person, so `get_feedback`'s `user` is always `"user"`.
 - **Documents belong to the profile** of the run's task, not to a docs-site user. Slugs are unique per profile.
 - **URLs point at the board:** `<board>/docs/<profile id>/d/<slug>/`, with `-/v/<n>/` for a version. `<board>` is the host's _Public URL_ setting, or else its own address.
-- **Images are kept on the host** and shown inside the page, as the board's frame for plugin pages reaches no network.
+- **Images are kept on the host** and shown inside the page, as the board's frame for plugin pages reaches no network (but for a few CDNs: Mermaid and the site's fonts come from jsDelivr).
 
 </Callout>
 

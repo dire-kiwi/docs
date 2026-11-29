@@ -515,17 +515,18 @@ describe("pages", () => {
     withHarness({}, (h) =>
       Effect.gen(function* () {
         assert.deepStrictEqual(yield* h.page(""), { _tag: "Redirect", path: "p1" })
-        yield* h.ok("publish_document", { ...plan, labels: ["plans"] })
+        const steps = { path: "plan/phase-1", content: `${plan.pages[1]?.content}\n\n## Steps\n\nFirst.` }
+        yield* h.ok("publish_document", { ...plan, labels: ["plans"], pages: [plan.pages[0], steps] })
         yield* h.ok("publish_document", { title: "<script>alert(1)</script>", folder: "", pages: [{ path: "index", content: "# Hi" }] })
 
         const home = yield* h.page("p1")
         assert.strictEqual(home.title, "Docs · Ivan")
         assert.include(home.html, 'href="/docs/p1/d/the-plan/"')
         assert.include(home.html, '<span class="folder-name">Docs</span>')
-        assert.include(home.html, '<a class="small" href="/t/t1">DOC-1</a>')
+        assert.include(home.html, '<a class="task" href="/t/t1" title="Write the plan">DOC-1</a>')
         assert.include(home.html, "&lt;script&gt;alert(1)&lt;/script&gt;")
         assert.notInclude(home.html, "<script>alert(1)")
-        assert.include(home.html, "Connect to hosted docs")
+        assert.include(home.html, "Connect to a hosted docs site")
         const labels = yield* h.page("p1/labels/plans")
         assert.include(labels.html, "the-plan")
         assert.notInclude(labels.html, "script-alert")
@@ -539,13 +540,16 @@ describe("pages", () => {
         assert.include(doc.html, '"unsent":1')
         assert.include(doc.html, '"task":{"id":"t1","key":"DOC-1","title":"Write the plan"}')
         assert.include(doc.html, '"path":"plan/phase-1"')
-        // The reader's styles and the page script are in it.
-        assert.include(doc.html, "@scope (.docs-render)")
+        // The site's page menu: the page shown is marked, with its headings under it.
+        assert.include(doc.html, 'href="/docs/p1/d/the-plan/plan/phase-1" aria-current="page">Phase 1</a><ul class="toc" aria-label="On this page"><li class="toc-2"><a href="#steps">Steps</a>')
+        // The site's styles (in a layer, under the board's colour scheme) and fonts, and the page script, are in it.
+        assert.include(doc.html, "@layer site{")
+        assert.include(doc.html, "https://cdn.jsdelivr.net/npm/@fontsource-variable/fraunces@")
         assert.include(doc.html, "comment-popup")
 
         yield* h.ok("publish_document", { slug: "the-plan", pages: [{ path: "index", content: "# v2" }] })
         const old = yield* h.page("p1/d/the-plan/-/v/1/plan/phase-1")
-        assert.include(old.html, "This is version 1.")
+        assert.include(old.html, "You are viewing version 1.")
         const gone = yield* Effect.flip(h.page("p1/d/the-plan/plan/phase-1"))
         assert.strictEqual(gone.message, 'version 2 has no page "plan/phase-1"')
         assert.strictEqual((yield* Effect.flip(h.page("p1/d/nope/"))).reason, "not_found")
@@ -574,6 +578,10 @@ describe("pages", () => {
       Effect.gen(function* () {
         yield* h.ok("publish_document", plan)
         yield* h.call("doc.labels", { profile: "p1", slug: "the-plan", labels: "a, b/c ,," })
+        // The page menu's "Add a label": the labels it has, and one more.
+        yield* h.call("doc.labels", { profile: "p1", slug: "the-plan", labels: "a,b/c", add: " d " })
+        assert.deepStrictEqual((yield* h.ok("get_document", { slug: "the-plan" })).labels, ["a", "b/c", "d"])
+        yield* h.call("doc.labels", { profile: "p1", slug: "the-plan", labels: "a,b/c" })
         yield* h.call("doc.move", { profile: "p1", slug: "the-plan", folder: " Docs//plans/ " })
         let got = yield* h.ok("get_document", { slug: "the-plan" })
         assert.deepStrictEqual([got.folder, got.labels], ["Docs/plans", ["a", "b/c"]])

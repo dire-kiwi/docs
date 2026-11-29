@@ -23,9 +23,10 @@ const labelsOf = (raw: string) =>
 export const makeCalls = (docs: Docs, hosted: Hosted): Readonly<Record<string, PluginCall>> => ({
   "doc.labels": pluginCall({
     scope: "operate",
-    payload: Schema.Struct({ ...Where, labels: Schema.String }),
+    // The labels, comma-separated; with `add`, those and one more (the page menu's "Add a label").
+    payload: Schema.Struct({ ...Where, labels: Schema.String, add: Schema.optional(Schema.String) }),
     success: Ok,
-    handle: ({ profile, slug, labels }) => Effect.as(docs.update(profile, slug, { labels: labelsOf(labels) }), ok),
+    handle: ({ profile, slug, labels, add }) => Effect.as(docs.update(profile, slug, { labels: labelsOf(add === undefined ? labels : `${labels},${add}`) }), ok),
   }),
   "doc.move": pluginCall({
     scope: "operate",

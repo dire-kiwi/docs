@@ -75,7 +75,7 @@ describe("hosted docs", () => {
         assert.strictEqual(first.published.url, `${SITE}/d/plan/`)
         assert.deepStrictEqual(state.published[0], { slug: "plan", title: "Plan", pages: [{ path: "index", title: "Plan", format: "md", content: "# Plan" }], mode: "replace", folder: "Docs", labels: ["plans"] })
         const doc = yield* h.page("p1/d/plan/")
-        assert.include(doc.html, "On docs.example (v1, from v1)")
+        assert.include(doc.html, 'On docs.example <span class="muted small">(v1, from v1)</span>')
 
         yield* h.ok("publish_document", { slug: "plan", pages: [{ path: "index", content: "# Plan 2" }] })
         const second = yield* h.call("site.publish", { profile: "p1", slug: "plan", version: 2, remote_slug: "plan" })
