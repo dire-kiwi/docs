@@ -1,17 +1,46 @@
 import { Effect, Schema } from "effect"
 import { pluginCall } from "@huntaway/plugin"
-import type { PluginCall } from "@huntaway/plugin"
+import type { PluginCall, PluginError } from "@huntaway/plugin"
 import type { Docs } from "./docs.ts"
 import { Comment } from "./repo.ts"
 import type { Hosted } from "./hosted.ts"
+import type { HomeDoc } from "./pages/home.ts"
+import type { Raw } from "./pages/html.ts"
 
 // What the plugin's pages call (`huntaway.call(method, payload)` in their frames, over the board's `plugins.call`):
-// changing documents (and editing them: previews, drafts and saving a version), comments and answers, and the profile's connection to a hosted docs site. All but `doc.preview` and `site.status` need `operate`.
+// changing documents (and editing them: previews, drafts and saving a version), comments and answers, and the profile's connection to a hosted docs site.
+// DOC-29: and listing a profile's documents for the home page on another host (`doc.list`), and rendering this host's
+// home with those (`home.render`). All but those, `doc.preview` and `site.status` need `operate`.
 
 const Where = { profile: Schema.String, slug: Schema.String }
 const Ok = Schema.Struct({ ok: Schema.Boolean })
 const ok = { ok: true }
 const Anything = Schema.Unknown
+
+/** A document as a home page lists it (`HomeDoc`). */
+const Listed = Schema.Struct({
+  profile_id: Schema.String,
+  slug: Schema.String,
+  title: Schema.String,
+  folder: Schema.String,
+  labels: Schema.Array(Schema.String),
+  page_count: Schema.Int,
+  latest_version: Schema.Int,
+  updated_at: Schema.String,
+  task: Schema.NullOr(Schema.Struct({ id: Schema.String, key: Schema.String, title: Schema.String })),
+})
+
+/** What the calls need of the pages (src/pages/index.ts). */
+export interface Home {
+  readonly listed: (profile: string) => Effect.Effect<ReadonlyArray<HomeDoc>, PluginError>
+  readonly homeMain: (
+    profile: string,
+    view: "folders" | "labels",
+    label: string | null,
+    others: ReadonlyArray<HomeDoc>,
+    failed: ReadonlyArray<string>,
+  ) => Effect.Effect<{ readonly main: Raw }, PluginError>
+}
 
 /** Labels as the page's field gives them: comma-separated. */
 const labelsOf = (raw: string) =>
@@ -20,7 +49,36 @@ const labelsOf = (raw: string) =>
     .map((l) => l.trim())
     .filter((l) => l !== "")
 
-export const makeCalls = (docs: Docs, hosted: Hosted): Readonly<Record<string, PluginCall>> => ({
+export const makeCalls = (docs: Docs, hosted: Hosted, home: Home): Readonly<Record<string, PluginCall>> => ({
+  "doc.list": pluginCall({
+    scope: "read",
+    payload: Schema.Struct({ profile: Schema.String }),
+    success: Schema.Struct({ docs: Schema.Array(Listed) }),
+    handle: ({ profile }) => Effect.map(home.listed(profile), (docs) => ({ docs })),
+  }),
+  "home.render": pluginCall({
+    scope: "read",
+    payload: Schema.Struct({
+      profile: Schema.String,
+      view: Schema.Literals(["folders", "labels"]),
+      label: Schema.NullOr(Schema.String),
+      // Each other host's documents (its `doc.list`), under its name; and the hosts that didn't answer.
+      others: Schema.Array(Schema.Struct({ host: Schema.String, docs: Schema.Array(Listed) })),
+      failed: Schema.Array(Schema.String),
+    }),
+    success: Schema.Struct({ html: Schema.String }),
+    handle: ({ profile, view, label, others, failed }) =>
+      Effect.map(
+        home.homeMain(
+          profile,
+          view,
+          label,
+          others.flatMap((o) => o.docs.map((d) => ({ ...d, host: o.host }))),
+          failed,
+        ),
+        ({ main }) => ({ html: main.html }),
+      ),
+  }),
   "doc.labels": pluginCall({
     scope: "operate",
     // The labels, comma-separated; with `add`, those and one more (the page menu's "Add a label").

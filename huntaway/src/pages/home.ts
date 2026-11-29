@@ -10,6 +10,9 @@ import { docPath } from "../rules.ts"
 
 // A profile's documents: a tree of folders (each document once, however many pages it has), or of labels (a document
 // under each of its labels, and an Unlabelled group), with the profile's connection to a hosted docs site above.
+// DOC-29: and the documents of the profile of the same name on the board's other hosts, which the page script asks
+// them for (`doc.list`) and has this host render in (`home.render`): each marked with its host's name, and linked to
+// its own host's profile (the board opens such a path on the host that has the profile).
 
 export interface HomeData {
   readonly profile: PluginProfile
@@ -17,16 +20,25 @@ export interface HomeData {
   readonly view: "folders" | "labels"
   /** In the labels view: only the documents with this label or one under it. */
   readonly label: string | null
-  readonly docs: ReadonlyArray<Doc & { readonly task: Publisher | null }>
+  /** This host's documents, then other hosts' (with `host`, its name; their `profile_id` is that host's profile). */
+  readonly docs: ReadonlyArray<HomeDoc>
   readonly labels: LabelTree
   readonly site: SiteStatus
+  /** The other hosts whose documents couldn't be listed. */
+  readonly failed?: ReadonlyArray<string>
+}
+
+export type HomeDoc = Pick<Doc, "profile_id" | "slug" | "title" | "folder" | "labels" | "page_count" | "latest_version" | "updated_at"> & {
+  readonly task: Publisher | null
+  readonly host?: string
 }
 
 const labelHref = (profile: string, label: string) => at(`${encodeURIComponent(profile)}/labels/${label.split("/").map(encodeURIComponent).join("/")}`)
 
 /** A document in a tree: a row of the site's ledger (title, pages, version, updated). */
-const docRow = (profile: string, d: HomeData["docs"][number], depth: number) => html`<li class="tree-doc">
-  <span class="tree-title" style="--depth: ${depth}"><a href="${at(docPath(profile, d.slug, null))}">${d.title}</a>
+const docRow = (profile: string, d: HomeDoc, depth: number) => html`<li class="tree-doc">
+  <span class="tree-title" style="--depth: ${depth}"><a href="${at(docPath(d.profile_id, d.slug, null))}">${d.title}</a>
+    ${d.host === undefined ? "" : html`<span class="host-chip" title="On ${d.host}">${d.host}</span>`}
     ${d.task === null ? "" : html`<a class="task" href="/t/${encodeURIComponent(d.task.id)}" title="${d.task.title}">${d.task.key}</a>`}
     ${d.labels.length === 0 ? "" : html`<span class="labels">${d.labels.map((l) => html`<a class="label-chip" href="${labelHref(profile, l)}">${l}</a>`)}</span>`}</span>
   <span class="tree-pages">${d.page_count === 1 ? "1 page" : `${d.page_count} pages`}</span>
@@ -59,19 +71,20 @@ const folderTree = (docs: HomeData["docs"]): Folder => {
 }
 
 const byName = (a: Folder, b: Folder) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true })
-const count = (f: Folder): number => f.docs.length + [...f.folders.values()].reduce((n, c) => n + count(c), 0)
+const count = (f: Folder, own = false): number =>
+  f.docs.filter((d) => !own || d.host === undefined).length + [...f.folders.values()].reduce((n, c) => n + count(c, own), 0)
 
-/** Folders first, then documents, as the site's home page has them; a folder can be renamed (or moved). */
+/** Folders first, then documents, as the site's home page has them; a folder can be renamed (or moved): its documents on this host. */
 const folderList = (profile: string, f: Folder, depth: number): Raw => html`<ul class="tree">
   ${[...f.folders.values()].toSorted(byName).map(
     (c) => html`<li class="tree-folder">
-      <details class="tree-edit"><summary>Rename</summary>
+      ${count(c, true) === 0 ? "" : html`<details class="tree-edit"><summary>Rename</summary>
         <form data-call="folder.rename" data-payload='${raw(attrJson({ profile, from: c.path }))}'>
           <label>Rename or move <strong>${c.path}</strong> to</label>
           <input name="to" value="${c.path}" placeholder="Top level" aria-label="New path for ${c.path}">
-          <p class="muted small">Moves the ${count(c)} ${count(c) === 1 ? "document" : "documents"} in it, and any subfolders. Leave it empty to move them to the top level.</p>
+          <p class="muted small">Moves the ${count(c, true)} ${count(c, true) === 1 ? "document" : "documents"} in it${count(c) === count(c, true) ? "" : " on this host"}, and any subfolders. Leave it empty to move them to the top level.</p>
           <p class="error"></p><button class="primary">Rename</button>
-        </form></details>
+        </form></details>`}
       <details class="folder" open><summary style="--depth: ${depth}"><span class="folder-name">${c.name}</span> <span class="muted small">${count(c)}</span></summary>
       ${folderList(profile, c, depth + 1)}</details></li>`,
   )}
@@ -166,6 +179,7 @@ export const homePage = (d: HomeData): Raw => {
                   <ul class="tree">${unlabelled.map((x) => docRow(d.profile.id, x, 1))}</ul></details></li></ul>`}`
         }</div>`
   }
+  ${d.failed === undefined || d.failed.length === 0 ? "" : html`<p class="muted small">Couldn't list the documents on ${d.failed.join(", ")}.</p>`}
   ${pending ? "" : sitePanel(d.profile.id, d.site)}
 </main>`
 }
