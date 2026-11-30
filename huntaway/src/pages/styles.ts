@@ -27,6 +27,8 @@ input:not([type]):focus-visible,input[type="password"]:focus-visible{outline:non
 .home-bar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:0 0 18px}
 .home-bar .view-toggle{margin:0}
 .tree-title .task{font-family:var(--mono);font-size:.72em;margin-left:4px}
+/* A document of another host's (DOC-29): its host's name. */
+.host-chip{display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;background:var(--desk);color:var(--fg-muted);border:1px solid var(--line);font-family:var(--mono);font-size:.68rem;line-height:1.65;vertical-align:baseline}
 .tree-folder>.tree-edit>form .row{flex-wrap:nowrap}
 details.connect>form{margin-top:12px}
 .site-line{margin:28px 0 0}

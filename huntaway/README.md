@@ -27,6 +27,13 @@ It replaces the documents Huntaway had built in. Its id is `docs`, so:
 - **Documents with versions, folders and labels**, as on the hosted site: every publish is a new version, `mode:
   "merge"` keeps the other pages, a new document goes in a folder named after its task's project, and labels nest with
   `/`. The home page shows a profile's documents by folder (rename a folder there) or by label.
+- **Every host's documents** (DOC-29): on a board that links several hosts (Huntaway's HE-139 bridge, `huntaway.hosts()`),
+  the home page also lists the documents of the profile of the same name on each other host, in the same folders and
+  labels, each with its host's name. The page script asks each host for them (the `doc.list` call there) and has its own
+  host render the page with them in (`home.render`), again when the hosts change or one says its documents have.
+  Those rows open on their own host (`/docs/<that host's profile id>/d/<slug>/`); a folder's Rename moves this host's
+  documents only; a host that doesn't answer is named in a line under the list. A board without the bridge shows this
+  host's documents, as before.
 - **Images**: given in `images` or inline as `data:` URIs, checked by the renderer, converted to AVIF with
   [sharp](https://sharp.pixelplumbing.com/) (at most 500 KB each after conversion), and kept once per profile. An
   image file needn't go through a tool call as base64: `create_upload_url` gives a URL on the board
@@ -66,7 +73,7 @@ Each release attaches the package to a GitHub release:
 
 ```sh
 cd apps/server
-pnpm add https://github.com/dire-kiwi/docs/releases/download/huntaway-v0.5.0/dire-kiwi-docs-huntaway-0.5.0.tgz
+pnpm add https://github.com/dire-kiwi/docs/releases/download/huntaway-v0.6.0/dire-kiwi-docs-huntaway-0.6.0.tgz
 ```
 
 then list it in `apps/server/src/plugins/installed.ts`:

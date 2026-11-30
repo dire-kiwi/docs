@@ -558,6 +558,42 @@ describe("pages", () => {
     ),
   )
 
+  it.effect("list a profile's documents for another host's home, and render this one's with another host's in it", () =>
+    withHarness({}, (h) =>
+      Effect.gen(function* () {
+        yield* h.ok("publish_document", { ...plan, labels: ["plans"] })
+        const home = yield* h.page("p1/labels")
+        assert.include(home.html, '"page":"home","profile":"p1","view":"labels","label":null')
+
+        const { docs } = yield* h.call("doc.list", { profile: "p1" })
+        assert.deepStrictEqual(
+          docs.map((d: any) => [d.profile_id, d.slug, d.title, d.folder, d.labels, d.page_count, d.latest_version, d.task]),
+          [["p1", "the-plan", "The plan", "Docs", ["plans"], 2, 1, { id: "t1", key: "DOC-1", title: "Write the plan" }]],
+        )
+        assert.strictEqual((yield* Effect.flip(h.call("doc.list", { profile: "p9" }))).reason, "not_found")
+
+        // The laptop's profile of the same name has its own ids: its rows link there, with its name on them.
+        const theirs = { ...docs[0], profile_id: "lp1", slug: "rollout", title: "Rollout", folder: "Docs/laptop", labels: ["plans/rollout", "laptop"], task: null }
+        const render = (view: string, label: string | null) =>
+          Effect.map(h.call("home.render", { profile: "p1", view, label, others: [{ host: "laptop", docs: [theirs] }], failed: ["vm"] }), (o) => o.html as string)
+        const folders = yield* render("folders", null)
+        assert.include(folders, 'href="/docs/p1/d/the-plan/"')
+        assert.include(folders, '<a href="/docs/lp1/d/rollout/">Rollout</a>\n    <span class="host-chip" title="On laptop">laptop</span>')
+        assert.include(folders, '<span class="folder-name">laptop</span>')
+        // Only this host's documents are renamed: a folder of only the laptop's has no Rename.
+        assert.strictEqual(folders.split("<summary>Rename</summary>").length - 1, 1)
+        assert.include(folders, "Couldn't list the documents on vm.")
+        // The labels are both hosts'.
+        const labels = yield* render("labels", null)
+        assert.include(labels, '<span class="folder-name">rollout</span>')
+        assert.include(labels, '<span class="folder-name">laptop</span>')
+        const filtered = yield* render("labels", "plans/rollout")
+        assert.include(filtered, "/docs/lp1/d/rollout/")
+        assert.notInclude(filtered, "/docs/p1/d/the-plan/")
+      }),
+    ),
+  )
+
   it.effect("show a task the documents it published, and nothing for one that published none", () =>
     withHarness({}, (h) =>
       Effect.gen(function* () {

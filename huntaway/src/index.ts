@@ -65,10 +65,11 @@ export const makeParts = (options: { readonly timing?: SiteTiming } = {}): Effec
       Effect.catchIf(sql.withTransaction(effect), SqlError.isSqlError, (e) => Effect.die(e)) as Effect.Effect<A, E, R>
     const docs = makeDocs({ repo, images, lib, host, transaction, uuid: Effect.sync(randomUUID) })
     const hosted = yield* makeHosted({ sites: makeSiteRepo(sql), docs: repo, host, timing: options.timing ?? DEFAULT_TIMING })
+    const pages = makePages({ docs, hosted, lib, host, assets })
     return {
       mcp: { tools: docsTools(lib, docs), instructions: INSTRUCTIONS, preApproved: true, maxRequestBytes: 64 * 1024 * 1024 },
-      pages: makePages({ docs, hosted, lib, host, assets }),
-      calls: makeCalls(docs, hosted),
+      pages,
+      calls: makeCalls(docs, hosted, pages),
       routes: uploadRoutes(docs, lib),
     }
   })

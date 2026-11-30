@@ -20,15 +20,28 @@ import { remoteFrame } from "../../frontend/src/design/frames.ts"
 /** The design editor's script for a mockup's frame (frontend/src/design/agent.ts, bundled: see scripts/build.mjs). */
 declare const DESIGN_AGENT: string
 
+/** One of the hosts the plugin runs on (HE-139): the frame's own first, then the board's other connected hosts. */
+interface Host {
+  id: string
+  name: string
+  self: boolean
+  profiles: { id: string; name: string }[]
+}
 interface Bridge {
-  call(method: string, payload?: unknown): Promise<unknown>
+  call(method: string, payload?: unknown, options?: { host?: string }): Promise<unknown>
   navigate(path: string): void
   openTask(id: string): void
-  onEvent(listener: (event: unknown) => void): void
+  onEvent(listener: (event: unknown, host: string) => void, options?: { everyHost?: boolean }): void
+  /** A board before HE-139 has none of these. */
+  hosts?: () => Promise<Host[]>
+  onHosts?: (listener: (hosts: Host[]) => void) => void
 }
 interface State {
   page?: string
   profile?: string
+  /** The home page: how it shows the documents. */
+  view?: "folders" | "labels"
+  label?: string | null
   slug?: string | null
   version?: number
   path?: string
@@ -158,6 +171,65 @@ document.addEventListener("input", (e) => {
     if (button) button.textContent = "Publish"
   }
 })
+
+// ---- the home page: every host's documents (DOC-29) ------------------------------------------------------------------
+
+// The page lists this host's documents. On a board that links several hosts, it asks each other one for the documents
+// of its profile of the same name (`doc.list` there), and has this host render the page again with them in
+// (`home.render`): again when the hosts change, or one of them says its documents have. A host that doesn't answer
+// (offline, or its plugin has no `doc.list`) is named in a line under the documents.
+const initHome = (hosts: () => Promise<Host[]>) => {
+  let asked = 0
+  let shown = JSON.stringify({ others: [], failed: [] })
+  const merge = async () => {
+    const n = ++asked
+    const all = await hosts()
+    const name = all.find((h) => h.self)?.profiles.find((p) => p.id === state.profile)?.name
+    if (name === undefined) return
+    const theirs = all.flatMap((h) => {
+      const p = h.self ? undefined : h.profiles.find((x) => x.name === name)
+      return p === undefined ? [] : [{ host: h, profile: p.id }]
+    })
+    const answers = await Promise.all(
+      theirs.map(({ host, profile }) =>
+        bridge.call("doc.list", { profile }, { host: host.id }).then(
+          (out) => ({ host: host.name, docs: (out as { docs: unknown[] }).docs }),
+          () => ({ host: host.name, docs: null }),
+        ),
+      ),
+    )
+    const others = answers.flatMap((a) => (a.docs === null ? [] : [{ host: a.host, docs: a.docs }]))
+    const failed = answers.flatMap((a) => (a.docs === null ? [a.host] : []))
+    const key = JSON.stringify({ others, failed })
+    // Only the newest answer, and only when it changes what's shown (a re-render closes an open Rename).
+    if (n !== asked || key === shown) return
+    const out = (await bridge.call("home.render", { profile: state.profile, view: state.view ?? "folders", label: state.label ?? null, others, failed })) as { html: string }
+    const main = document.querySelector("main.page")
+    if (n !== asked || !main) return
+    shown = key
+    const next = document.createElement("template")
+    next.innerHTML = out.html
+    main.replaceWith(next.content)
+    showTimes(document)
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const soon = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => void merge().catch(() => {}), 250)
+  }
+  void merge().catch(() => {})
+  bridge.onHosts?.(soon)
+  // This host's own changes reload the page; another host's come as events.
+  let self: string | undefined
+  void hosts().then((all) => (self = all.find((h) => h.self)?.id), () => {})
+  bridge.onEvent(
+    (event, host) => {
+      if (host !== self && (event as { topic?: unknown } | null)?.topic === "documents") soon()
+    },
+    { everyHost: true },
+  )
+}
+if (state.page === "home" && typeof bridge.hosts === "function") initHome(bridge.hosts.bind(bridge))
 
 // ---- sending answers and comments ---------------------------------------------------------------------------------------
 

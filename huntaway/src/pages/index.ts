@@ -7,7 +7,8 @@ import type { Hosted } from "../hosted.ts"
 import type { RenderLib } from "../render.ts"
 import { docPage } from "./doc.ts"
 import { homePage } from "./home.ts"
-import { docBase, docPath } from "../rules.ts"
+import type { HomeDoc } from "./home.ts"
+import { docBase, docPath, labelTree } from "../rules.ts"
 import { at, html, json, raw } from "./html.ts"
 import type { Raw } from "./html.ts"
 import { settingsPanel, taskPanel } from "./small.ts"
@@ -63,28 +64,55 @@ export const makePages = (deps: { readonly docs: Docs; readonly hosted: Hosted; 
       { title: title ?? undefined },
     )
 
-  const withTasks = Effect.fnUntraced(function* (list: Effect.Success<ReturnType<Docs["list"]>>) {
-    return yield* Effect.forEach(list, (d) =>
+  /** A profile's documents as its home lists them (and `doc.list` gives them to other hosts' homes). */
+  const listed = Effect.fnUntraced(function* (profile: string) {
+    const p = yield* docs.profileOf(profile)
+    return yield* Effect.forEach(yield* docs.list(p.id, null), (d) =>
       Effect.gen(function* () {
         const latest = (yield* docs.versions(d))[0]
-        return { ...d, task: yield* docs.publisherOf(latest?.task_id ?? null) }
+        const row: HomeDoc = {
+          profile_id: d.profile_id,
+          slug: d.slug,
+          title: d.title,
+          folder: d.folder,
+          labels: d.labels,
+          page_count: d.page_count,
+          latest_version: d.latest_version,
+          updated_at: d.updated_at,
+          task: yield* docs.publisherOf(latest?.task_id ?? null),
+        }
+        return row
       }),
     )
   })
 
-  const home = Effect.fnUntraced(function* (profile: string, view: "folders" | "labels", label: string | null) {
+  /** The home's `<main>`, with other hosts' documents (`others`, from their `doc.list`) among this host's. */
+  const homeMain = Effect.fnUntraced(function* (
+    profile: string,
+    view: "folders" | "labels",
+    label: string | null,
+    others: ReadonlyArray<HomeDoc> = [],
+    failed: ReadonlyArray<string> = [],
+  ) {
     const p = yield* docs.profileOf(profile)
-    const all = yield* docs.list(p.id, null)
+    const all = [...(yield* listed(p.id)), ...others]
     const data = {
       profile: p,
       profiles: yield* host.profiles,
       view,
       label: label === null || label === "" ? null : label,
-      docs: yield* withTasks(all),
-      labels: yield* docs.labels(p.id),
+      docs: all,
+      labels: labelTree(lib, all),
       site: yield* hosted.status(p.id),
+      failed,
     }
-    return shell(homePage(data), { page: "home", profile: p.id }, `Docs · ${p.name}`)
+    return { profile: p, main: homePage(data) }
+  })
+
+  const home = Effect.fnUntraced(function* (profile: string, view: "folders" | "labels", label: string | null) {
+    const shown = label === null || label === "" ? null : label
+    const { profile: p, main } = yield* homeMain(profile, view, shown)
+    return shell(main, { page: "home", profile: p.id, view, label: shown }, `Docs · ${p.name}`)
   })
 
   /** A mockup's page: the design editor (frontend/src/design/design.ts, built by the page script from the state). */
@@ -233,6 +261,8 @@ export const makePages = (deps: { readonly docs: Docs; readonly hosted: Hosted; 
   })
 
   return {
+    listed,
+    homeMain,
     nav: { title: "Docs" },
     settings: { title: "Docs" },
     task: true,
